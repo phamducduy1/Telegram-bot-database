@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
-import axios from "axios";
+import { api, API_URL } from "../../services/api";
 
 const FileUpload = ({ onFileSelect }) => {
     const fileInputRef = useRef(null);
@@ -29,9 +29,22 @@ const FileUpload = ({ onFileSelect }) => {
             }
         }
     };
-
-    const submitFile = () => {
-
+    const submitFile = async () => {
+        console.log(API_URL)
+        if (!selectedFile) return;
+        const formData = new FormData();
+        formData.append("file", selectedFile);
+        api.post("/upload", formData, {
+            headers: {
+            "Content-Type": "multipart/form-data",
+            },
+        })
+        .then(response => {
+            console.log("File uploaded successfully:", response.data);
+        })
+        .catch(error => {
+            console.error("File upload failed:", error);
+        });
     }
 
     return (
@@ -65,6 +78,18 @@ const FileUpload = ({ onFileSelect }) => {
                                 }}
                                 onClick={handleImageClick}
                             />
+
+                            <button
+                                onClick={submitFile}
+                                style={{
+                                    padding: "0.5rem 1rem",
+                                    marginBottom: 8,
+                                    display: "block",
+                                    width: "100%",
+                                }}
+                            >
+                                Upload File
+                            </button>
                             {isZoomed && (
                                 <div
                                     onClick={handleZoomClose}
