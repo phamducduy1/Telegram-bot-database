@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import { api, API_URL } from "../../services/api";
+import { v4 as uuidv4 } from "uuid";
 
 const FileUpload = ({ onFileSelect }) => {
     const fileInputRef = useRef(null);
@@ -30,22 +31,51 @@ const FileUpload = ({ onFileSelect }) => {
         }
     };
     const submitFile = async () => {
-        console.log(API_URL)
         if (!selectedFile) return;
         const formData = new FormData();
         formData.append("file", selectedFile);
-        api.post("/upload", formData, {
-            headers: {
-            "Content-Type": "multipart/form-data",
-            },
-        })
-        .then(response => {
-            console.log("File uploaded successfully:", response.data);
-        })
-        .catch(error => {
-            console.error("File upload failed:", error);
-        });
-    }
+
+        const CHUNK_SIZE = 20 * 1024 * 1024; // 20MB
+        const totalChunks = Math.ceil(selectedFile.size / CHUNK_SIZE);
+        const fileId = uuidv4();
+
+        for (let i = 0; i < totalChunks; i++) {
+            const start = i * CHUNK_SIZE;
+            const end = Math.min(start + CHUNK_SIZE, selectedFile.size);
+            const chunk = selectedFile.slice(start, end);
+
+            const chunkFormData = new FormData();
+            chunkFormData.append("chunk", chunk, `${selectedFile.name}_chunk_${i}`);
+            chunkFormData.append("file_id", fileId);
+            chunkFormData.append("total_chunks", totalChunks);
+            
+            // Send each chunk asynchronously
+            await api.post("/upload/chunked", chunkFormData, {
+                headers: {
+                    "Content-Type": "multipart/form-data",
+                },
+            })
+            .then((response) => {
+                console.log("File uploaded successfully:", response.data);
+            })
+            .catch((error) => {
+                console.error("File uploaded failed:", error);
+                console.log(chunkFormData);
+            });
+
+        }
+        // api.post("/upload", formData, {
+        //     headers: {
+        //         "Content-Type": "multipart/form-data",
+        //     },
+        // })
+        //     .then((response) => {
+        //         console.log("File uploaded successfully:", response.data);
+        //     })
+        //     .catch((error) => {
+        //         console.error("File upload failed:", error);
+        //     });
+    };
 
     return (
         <div
@@ -64,80 +94,29 @@ const FileUpload = ({ onFileSelect }) => {
             />
             {selectedFile && (
                 <div style={{ marginBottom: "1rem" }}>
-                    {selectedFile.type.startsWith("image/") ? (
-                        <>
-                            <img
-                                src={URL.createObjectURL(selectedFile)}
-                                alt="preview"
-                                style={{
-                                    width: "100%",
-                                    height: "auto",
-                                    display: "block",
-                                    marginBottom: 8,
-                                    cursor: "zoom-in",
-                                }}
-                                onClick={handleImageClick}
-                            />
-
-                            <button
-                                onClick={submitFile}
-                                style={{
-                                    padding: "0.5rem 1rem",
-                                    marginBottom: 8,
-                                    display: "block",
-                                    width: "100%",
-                                }}
-                            >
-                                Upload File
-                            </button>
-                            {isZoomed && (
-                                <div
-                                    onClick={handleZoomClose}
-                                    style={{
-                                        position: "fixed",
-                                        top: 0,
-                                        left: 0,
-                                        width: "100vw",
-                                        height: "100vh",
-                                        background: "rgba(0,0,0,0.8)",
-                                        display: "flex",
-                                        alignItems: "center",
-                                        justifyContent: "center",
-                                        zIndex: 9999,
-                                        cursor: "zoom-out",
-                                    }}
-                                >
-                                    <img
-                                        src={URL.createObjectURL(selectedFile)}
-                                        alt="zoomed"
-                                        style={{
-                                            maxWidth: "90vw",
-                                            maxHeight: "90vh",
-                                            boxShadow:
-                                                "0 4px 32px rgba(0,0,0,0.5)",
-                                        }}
-                                    />
-                                </div>
-                            )}
-                        </>
-                    ) : (
-                        <div
-                            style={{
-                                display: "flex",
-                                alignItems: "center",
-                                marginBottom: 8,
-                            }}
-                        >
-                            <span
-                                role="img"
-                                aria-label="file"
-                                style={{ fontSize: 24, marginRight: 8 }}
-                            >
-                                📄
-                            </span>
-                            <span>{selectedFile.name}</span>
-                        </div>
-                    )}
+                    <img
+                        src={URL.createObjectURL(selectedFile)}
+                        alt="preview"
+                        style={{
+                            width: "100%",
+                            height: "auto",
+                            display: "block",
+                            marginBottom: 8,
+                            cursor: "zoom-in",
+                        }}
+                        onClick={handleImageClick}
+                    />
+                    <button
+                        onClick={submitFile}
+                        style={{
+                            padding: "0.5rem 1rem",
+                            marginBottom: 8,
+                            display: "block",
+                            width: "100%",
+                        }}
+                    >
+                        Upload File
+                    </button>
                 </div>
             )}
             <button
