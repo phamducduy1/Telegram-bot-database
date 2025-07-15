@@ -5,11 +5,15 @@ import { v4 as uuidv4 } from "uuid";
 const FileUpload = ({ onFileSelect }) => {
     const fileInputRef = useRef(null);
     const [selectedFile, setSelectedFile] = useState(null);
+    const [isFileSubmitted, setIsFileSubmitted] = useState(false);
     const [isZoomed, setIsZoomed] = useState(false);
 
     useEffect(() => {
-        console.log("selected file:", selectedFile);
-    }, [selectedFile]);
+        if (isFileSubmitted) {
+            setSelectedFile(null);
+            setIsFileSubmitted(false);
+        }
+    }, [isFileSubmitted]);
 
     const handleImageClick = () => {
         setIsZoomed(true);
@@ -45,36 +49,23 @@ const FileUpload = ({ onFileSelect }) => {
             const chunk = selectedFile.slice(start, end);
 
             const chunkFormData = new FormData();
-            chunkFormData.append("chunk", chunk, `${selectedFile.name}_chunk_${i}`);
+            chunkFormData.append(
+                "chunk",
+                chunk,
+                `${selectedFile.name}_chunk_${i}`
+            );
             chunkFormData.append("file_id", fileId);
             chunkFormData.append("total_chunks", totalChunks);
-            
-            // Send each chunk asynchronously
-            await api.post("/upload/chunked", chunkFormData, {
-                headers: {
-                    "Content-Type": "multipart/form-data",
-                },
-            })
-            .then((response) => {
-                console.log("File uploaded successfully:", response.data);
-            })
-            .catch((error) => {
-                console.error("File uploaded failed:", error);
-                console.log(chunkFormData);
-            });
 
+            // Send each chunk asynchronously
+            await api
+                .post("/upload/chunked", chunkFormData, {
+                    headers: {
+                        "Content-Type": "multipart/form-data",
+                    },
+                })
         }
-        // api.post("/upload", formData, {
-        //     headers: {
-        //         "Content-Type": "multipart/form-data",
-        //     },
-        // })
-        //     .then((response) => {
-        //         console.log("File uploaded successfully:", response.data);
-        //     })
-        //     .catch((error) => {
-        //         console.error("File upload failed:", error);
-        //     });
+        setIsFileSubmitted(true);
     };
 
     return (
@@ -82,7 +73,7 @@ const FileUpload = ({ onFileSelect }) => {
             style={{
                 padding: "1rem",
                 border: "1px solid #ccc",
-                borderRadius: 4,
+                borderRadius: 15,
                 maxWidth: 300,
             }}
         >
@@ -94,18 +85,56 @@ const FileUpload = ({ onFileSelect }) => {
             />
             {selectedFile && (
                 <div style={{ marginBottom: "1rem" }}>
-                    <img
-                        src={URL.createObjectURL(selectedFile)}
-                        alt="preview"
-                        style={{
-                            width: "100%",
-                            height: "auto",
-                            display: "block",
-                            marginBottom: 8,
-                            cursor: "zoom-in",
-                        }}
-                        onClick={handleImageClick}
-                    />
+                    {/* File Preview */}
+                    {selectedFile.type.startsWith("image/") ? (
+                        <img
+                            src={URL.createObjectURL(selectedFile)}
+                            alt="preview"
+                            style={{
+                                width: "100%",
+                                height: "auto",
+                                display: "block",
+                                marginBottom: 8,
+                                cursor: "zoom-in",
+                            }}
+                            onClick={handleImageClick}
+                        />
+                    ) : selectedFile.type.startsWith("video/") ? (
+                        <video
+                            src={URL.createObjectURL(selectedFile)}
+                            controls
+                            style={{
+                                width: "100%",
+                                height: "auto",
+                                display: "block",
+                                marginBottom: 8,
+                                cursor: "pointer",
+                            }}
+                        />
+                    ) : (
+                        <div
+                            style={{
+                                display: "flex",
+                                alignItems: "center",
+                                marginBottom: 8,
+                                background: "#f5f5f5",
+                                padding: "0.5rem",
+                                borderRadius: 4,
+                            }}
+                        >
+                            <span
+                                style={{
+                                    fontSize: 32,
+                                    marginRight: 8,
+                                }}
+                                role="img"
+                                aria-label="file"
+                            >
+                                📄
+                            </span>
+                            <span>{selectedFile.name}</span>
+                        </div>
+                    )}
                     <button
                         onClick={submitFile}
                         style={{

@@ -2,6 +2,7 @@ import io
 import json
 import os
 import time
+import urllib.parse
 
 import aiofiles
 import httpx
@@ -94,7 +95,6 @@ async def delete_file_from_server(file_name: str):
         return "File not found in the server"
 
     temp_dir = os.path.join(os.path.dirname(__file__), "..", "temp")
-    print(temp_dir)
     file_path = f"{temp_dir}/{file_name}"
 
     if not os.path.exists(file_path):
@@ -129,11 +129,9 @@ async def clear_db_info():
 
 
 @router.get("/file/get")
-async def get_file(file_name: str):
-    start_time = time.time()
-    chunk_urls = await get_file_chunks(file_name=file_name)
-    for chunk_url in chunk_urls:
-        print(chunk_url)
+async def get_file(file_id: str):
+    chunk_urls = await get_file_chunks(file_id=file_id)
+    file_name = json.loads(r.get(file_id))[0]
 
     async def generate_file():
         async with httpx.AsyncClient() as client:
@@ -142,11 +140,14 @@ async def get_file(file_name: str):
                     async for chunk in response.aiter_bytes():
                         yield chunk
 
-    elapse_time = time.time() - start_time
+    encoded_filename = urllib.parse.quote(file_name)
+
     return StreamingResponse(
         generate_file(),
         media_type="application/octet-stream",
-        headers={"Content-Disposition": f"attachment; filename={file_name}"},
+        headers={
+            "Content-Disposition": f"attachment; filename*=UTF-8''{encoded_filename}"
+        },
     )
 
 
@@ -184,43 +185,24 @@ async def get_file_from_telegram(file_id: str):
         return JSONResponse(content={"error": str(e)}, status_code=500)
 
 
-async def get_file_chunks(file_name: str):
-    file_ids = r.get(file_name)
+async def get_file_chunks(file_id: str):
+    file_data = r.get(file_id)
 
-    if file_ids is None:
+    if file_data is None:
         return JSONResponse(content={"error": "File not found"}, status_code=404)
-    if isinstance(file_ids, bytes):
+    if isinstance(file_data, bytes):
         file_ids.decode()
     else:
-        file_ids = json.loads(file_ids)
+        file_ids = json.loads(file_data)[1]
 
     # Fetch all file downloading URLs
     file_urls = []
     for file_id in file_ids:
         file_path = await get_file_from_telegram(file_id)
-        print(file_path)
         file_url = f"https://api.telegram.org/file/bot{TELEGRAM_BOT_TOKEN}/{file_path}"
         file_urls.append(file_url)
 
     return file_urls
-
-
-# async def send_file_to_telegram(file_path: str):
-#     if not TELEGRAM_BOT_TOKEN or not CHAT_ID:
-#         raise ValueError("Missing elements")
-
-#     url = f"https://api.telegram.org/bot{TELEGRAM_BOT_TOKEN}/sendDocument"
-#     try:
-#         with open(file_path, "rb") as file:
-#             files = {"document": file}
-#             data = {"chat_id": CHAT_ID}
-
-#             async with httpx.AsyncClient() as client:
-#                 response = await client.post(url, data=data, files=files)
-
-#             return response
-#     except Exception as e:
-#         raise RuntimeError(f"Failed to send file to Telegram: {e}")
 
 
 async def send_file_to_telegram(chunk: UploadFile = File(...)):
