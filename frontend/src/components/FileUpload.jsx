@@ -7,6 +7,7 @@ const FileUpload = ({ onFileSelect }) => {
     const [selectedFile, setSelectedFile] = useState(null);
     const [isFileSubmitted, setIsFileSubmitted] = useState(false);
     const [isZoomed, setIsZoomed] = useState(false);
+    const MAX_PARALLEL_UPLOAD = 3;
 
     useEffect(() => {
         if (isFileSubmitted) {
@@ -58,13 +59,67 @@ const FileUpload = ({ onFileSelect }) => {
             chunkFormData.append("total_chunks", totalChunks);
 
             // Send each chunk asynchronously
-            await api
-                .post("/upload/chunked", chunkFormData, {
+            await api.post("/upload/chunked", chunkFormData, {
+                headers: {
+                    "Content-Type": "multipart/form-data",
+                },
+            });
+        }
+        setIsFileSubmitted(true);
+    };
+
+    const submitFileConcurrent = async () => {
+        if (!selectedFile) return;
+        const formData = new FormData();
+        formData.append("file", selectedFile);
+
+        const CHUNK_SIZE = 20 * 1024 * 1024; // 20MB
+        const totalChunks = Math.ceil(selectedFile.size / CHUNK_SIZE);
+        const fileId = uuidv4();
+        const uploadQueue = [];
+
+        for (let i = 0; i < totalChunks; i++) {
+            const start = i * CHUNK_SIZE;
+            const end = Math.min(start + CHUNK_SIZE, selectedFile.size);
+            const chunk = selectedFile.slice(start, end);
+
+            const chunkFormData = new FormData();
+            chunkFormData.append(
+                "chunk",
+                chunk,
+                `${selectedFile.name}_chunk_${i}`
+            );
+            chunkFormData.append("file_id", fileId);
+            chunkFormData.append("total_chunks", totalChunks);
+
+            uploadQueue.push(() =>
+                api.post("/upload/chunked", chunkFormData, {
                     headers: {
                         "Content-Type": "multipart/form-data",
                     },
                 })
+            );
         }
+
+        const concurrentUpload = async (tasks, max = MAX_PARALLEL_UPLOAD) => {
+            const results = [];
+            const running = new Set();
+
+            for (const task of tasks) {
+                const p = task().then((res) => {
+                    running.delete(p);
+                    return res;
+                });
+                results.push(p);
+                running.add(p);
+                if (running.size >= max) await Promise.race(running);
+            }
+            await Promise.all(running);
+            await Promise.all(results);
+        };
+
+        await concurrentUpload(uploadQueue);
+        console.log("Upload complete.");
         setIsFileSubmitted(true);
     };
 
@@ -136,7 +191,7 @@ const FileUpload = ({ onFileSelect }) => {
                         </div>
                     )}
                     <button
-                        onClick={submitFile}
+                        onClick={submitFileConcurrent}
                         style={{
                             padding: "0.5rem 1rem",
                             marginBottom: 8,

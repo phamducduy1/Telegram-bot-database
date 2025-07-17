@@ -5,12 +5,14 @@ const FileRetrieve = () => {
     const [files, setFiles] = useState(null);
 
     useEffect(() => {
-        if (!files) {
-            const storedFiles = sessionStorage.getItem("files");
-            if (storedFiles) {
-                setFiles(JSON.parse(storedFiles));
-            } else {
-                retrieveFile();
+        console.log("UseEffect");
+        const storedFiles = sessionStorage.getItem("files");
+        if (!storedFiles) {
+            retrieveFile();
+        } else {
+            if(!files){
+                const fileMap = new Map(JSON.parse(storedFiles));
+                setFiles(fileMap);
             }
         }
     }, [files]);
@@ -23,7 +25,8 @@ const FileRetrieve = () => {
                 },
             });
             sessionStorage.setItem("files", JSON.stringify(response.data));
-            setFiles(response.data);
+            const fileMap = new Map(response.data);
+            setFiles(fileMap);
         } catch (error) {
             console.error("An error occured:", error);
         }
@@ -64,6 +67,8 @@ const FileRetrieve = () => {
         }
     };
 
+    const downloadFileConcurrent = async (fileId) => {};
+
     return (
         <>
             <div
@@ -90,8 +95,8 @@ const FileRetrieve = () => {
                         flex: 1,
                     }}
                 >
-                    {files && files.length > 0 ? (
-                        files.map((file, idx) => (
+                    {files && files.size > 0 ? (
+                        Array.from(files).map(([id, name], idx) => (
                             <div
                                 key={idx}
                                 style={{
@@ -113,10 +118,10 @@ const FileRetrieve = () => {
                                         "#fafafa")
                                 }
                                 onClick={() => {
-                                    downloadFile(file);
+                                    downloadFile(id);
                                 }}
                             >
-                                {file.name || file}
+                                {name}
                             </div>
                         ))
                     ) : (

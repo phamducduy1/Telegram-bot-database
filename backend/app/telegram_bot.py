@@ -110,9 +110,13 @@ async def delete_file_from_server(file_name: str):
 @router.get("/getdb")
 async def get_db_info(key: str = ""):
     if not key:
-        keys = r.keys("*")
-
-        return keys
+        files_information = []
+        file_ids = r.keys("*")
+        for file_id in file_ids:
+            file_information = r.get(file_id)
+            filename = json.loads(file_information)[0]
+            files_information.append((file_id, filename))
+        return files_information
     object_information = r.get(key)
     info = json.loads(object_information)
     return info
