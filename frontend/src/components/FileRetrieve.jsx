@@ -5,12 +5,11 @@ const FileRetrieve = () => {
     const [files, setFiles] = useState(null);
 
     useEffect(() => {
-        console.log("UseEffect");
         const storedFiles = sessionStorage.getItem("files");
         if (!storedFiles) {
             retrieveFile();
         } else {
-            if(!files){
+            if (!files) {
                 const fileMap = new Map(JSON.parse(storedFiles));
                 setFiles(fileMap);
             }
@@ -67,7 +66,52 @@ const FileRetrieve = () => {
         }
     };
 
-    const downloadFileConcurrent = async (fileId) => {};
+    const downloadFileConcurrent = async (fileId, filename) => {
+        try {
+            const response = await api.get("/file/get/getChunkIds", {
+                headers: {
+                    accept: "application/json",
+                },
+                params: {
+                    file_id: fileId,
+                },
+            });
+            const chunkMap = response.data;
+
+            const downloads = await Promise.all(
+                chunkMap.map(async (chunk) => {
+                    const response = await api.get("/file/get/chunked", {
+                        params: {
+                            chunk_url: chunk.url,
+                        },
+                        responseType: "arraybuffer",
+                    });
+                    return { id: chunk.id, buffer: response.data };
+                })
+            );
+
+
+            downloads.sort((a, b) => a.id - b.id);
+            const total = downloads.reduce((acc, chunk) => {
+                const tmp = new Uint8Array(
+                    acc.byteLength + chunk.buffer.byteLength
+                );
+                tmp.set(new Uint8Array(acc), 0);
+                tmp.set(new Uint8Array(chunk.buffer), acc.byteLength);
+                return tmp.buffer;
+            }, new ArrayBuffer(0));
+
+            const blob = new Blob([total]);
+            const link = document.createElement("a");
+            link.href = window.URL.createObjectURL(blob);
+            link.download = filename;
+            link.click();
+            link.remove();
+            window.URL.revokeObjectURL(link);
+        } catch (error) {
+            console.error("An error occured:", error);
+        }
+    };
 
     return (
         <>
@@ -118,7 +162,7 @@ const FileRetrieve = () => {
                                         "#fafafa")
                                 }
                                 onClick={() => {
-                                    downloadFile(id);
+                                    downloadFileConcurrent(id, name);
                                 }}
                             >
                                 {name}

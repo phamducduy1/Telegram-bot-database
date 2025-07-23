@@ -9,55 +9,13 @@ import httpx
 import requests
 from db import r
 from dotenv import load_dotenv
-from fastapi import APIRouter, File, Form, UploadFile
-from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
-from file_chunking import chunk_file
+from fastapi import APIRouter, File, Form, HTTPException, UploadFile
+from fastapi.responses import JSONResponse, StreamingResponse
 
 router = APIRouter()
 load_dotenv()
 TELEGRAM_BOT_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN")
 CHAT_ID = os.getenv("TELEGRAM_CHAT_ID")
-
-
-@router.post("/upload/")
-async def upload_file(file: UploadFile = File(...)):
-    try:
-
-        temp_dir = os.path.join(os.path.dirname(__file__), "temp")
-        os.makedirs(temp_dir, exist_ok=True)
-        file_location = f"{temp_dir}/{file.filename}"
-        with open(file_location, "wb") as f:
-            f.write(await file.read())
-
-        chunk_index = 0
-        chunk_file_ids = []
-        for chunk in chunk_file(file_location):
-            chunk_file_path = f"{file_location}_chunk_{chunk_index}"
-            with open(chunk_file_path, "wb") as chunk_f:
-                chunk_f.write(chunk)
-
-            response = await send_file_to_telegram(chunk_file_path)
-            try:
-                os.remove(chunk_file_path)
-            except Exception:
-                pass
-
-            document_info = response.json().get("result", {}).get("document", {})
-            file_id = document_info.get("file_id")
-            chunk_file_ids.append(file_id)
-            chunk_index += 1
-
-        file_chunks_string = json.dumps(chunk_file_ids)
-        r.set(file.filename, file_chunks_string)
-
-        try:
-            os.remove(file_location)
-        except Exception:
-            pass
-
-        return {"file_name": file.filename, "chunk_file_ids": chunk_file_ids}
-    except Exception as e:
-        return JSONResponse(content={"error": str(e)}, status_code=500)
 
 
 @router.post("/upload/chunked")
@@ -73,38 +31,28 @@ async def upload_chunked_file(
         telegram_file_id = document_info.get("file_id")
 
         # Store [filename, [file_id_1, ...]] in Redis
+
         current_stored = r.get(file_id)
         if current_stored:
             stored_data = json.loads(current_stored)
-            filename = stored_data[0]
-            file_ids = stored_data[1]
+            filename = stored_data["filename"]
+            file_ids = stored_data["chunks"]
         else:
             filename = "".join(chunk.filename.split("_")[:-2])
             file_ids = []
-        file_ids.append(telegram_file_id)
-        r.set(file_id, json.dumps([filename, file_ids]))
+        chunk_id = int(chunk.filename.split("_")[-1])
+        file_ids.append((telegram_file_id, chunk_id))
+
+        file_metadata = {
+            "filename": filename,
+            "total_chunks": total_chunks,
+            "chunks": file_ids,
+        }
+        r.set(file_id, json.dumps(file_metadata))
 
         return {"chunk_file_id": telegram_file_id}
     except Exception as e:
         return JSONResponse(content={"error": str(e)}, status_code=500)
-
-
-@router.post("/delete/{file_name}")
-async def delete_file_from_server(file_name: str):
-    if not file_name:
-        return "File not found in the server"
-
-    temp_dir = os.path.join(os.path.dirname(__file__), "..", "temp")
-    file_path = f"{temp_dir}/{file_name}"
-
-    if not os.path.exists(file_path):
-        return JSONResponse(content={"error": "File not found"}, status_code=404)
-
-    try:
-        os.remove(file_path)
-        return f"removed file -- {file_name} -- success."
-    except Exception:
-        return Exception
 
 
 @router.get("/getdb")
@@ -114,7 +62,7 @@ async def get_db_info(key: str = ""):
         file_ids = r.keys("*")
         for file_id in file_ids:
             file_information = r.get(file_id)
-            filename = json.loads(file_information)[0]
+            filename = json.loads(file_information)["filename"]
             files_information.append((file_id, filename))
         return files_information
     object_information = r.get(key)
@@ -122,24 +70,16 @@ async def get_db_info(key: str = ""):
     return info
 
 
-@router.post("/cleardb")
-async def clear_db_info():
-    try:
-        for key in r.keys("*"):
-            r.delete(key)
-        return {"status": "success", "message": "All Redis cache cleared."}
-    except Exception as e:
-        return JSONResponse(content={"error": str(e)}, status_code=500)
-
-
 @router.get("/file/get")
 async def get_file(file_id: str):
+    # chunk_urls will return (file_url, chunk_id)
     chunk_urls = await get_file_chunks(file_id=file_id)
-    file_name = json.loads(r.get(file_id))[0]
+    file_name = json.loads(r.get(file_id))["filename"]
+    chunk_urls.sort(key=lambda x: x[0])
 
     async def generate_file():
         async with httpx.AsyncClient() as client:
-            for chunk_url in chunk_urls:
+            for chunk_id, chunk_url in chunk_urls:
                 async with client.stream("GET", chunk_url) as response:
                     async for chunk in response.aiter_bytes():
                         yield chunk
@@ -155,6 +95,41 @@ async def get_file(file_id: str):
     )
 
 
+@router.get("/file/get/chunked")
+async def get_chunk(chunk_url: str):
+    async def generator():
+        async with httpx.AsyncClient() as client:
+            async with client.stream("GET", chunk_url, timeout=35.0) as response:
+                async for chunk in response.aiter_bytes():
+                    yield chunk
+
+    return StreamingResponse(generator(), media_type="application/octet-stream")
+
+
+@router.get("/file/get/getChunkIds")
+async def get_chunk_ids(file_id: str):
+    file_data = r.get(file_id)
+
+    if file_data is None:
+        return JSONResponse(content={"error": "File not found"}, status_code=404)
+    if isinstance(file_data, bytes):
+        file_data.decode()
+    else:
+        file_data = json.loads(file_data)
+        file_data["chunks"] = [tuple(chunk) for chunk in file_data["chunks"]]
+
+    telegram_chunk_ids = file_data["chunks"]
+
+    # Fetch all file downloading URLs
+    file_urls = []
+    for telegram_chunk_id, chunk_id in telegram_chunk_ids:
+        file_path = await get_file_from_telegram(telegram_chunk_id)
+        file_url = f"https://api.telegram.org/file/bot{TELEGRAM_BOT_TOKEN}/{file_path}"
+        file_urls.append({"id": chunk_id, "url": file_url})
+
+    return file_urls
+
+
 @router.get("/file/get/{file_id}")
 async def get_file_by_id(file_id: str):
     try:
@@ -164,6 +139,16 @@ async def get_file_by_id(file_id: str):
             "file_id": file_id.decode() if isinstance(file_id, bytes) else file_id,
             "file_url": file_url,
         }
+    except Exception as e:
+        return JSONResponse(content={"error": str(e)}, status_code=500)
+
+
+@router.post("/cleardb")
+async def clear_db_info():
+    try:
+        for key in r.keys("*"):
+            r.delete(key)
+        return {"status": "success", "message": "All Redis cache cleared."}
     except Exception as e:
         return JSONResponse(content={"error": str(e)}, status_code=500)
 
@@ -195,16 +180,19 @@ async def get_file_chunks(file_id: str):
     if file_data is None:
         return JSONResponse(content={"error": "File not found"}, status_code=404)
     if isinstance(file_data, bytes):
-        file_ids.decode()
+        file_data.decode()
     else:
-        file_ids = json.loads(file_data)[1]
+        file_data = json.loads(file_data)
+        file_data["chunks"] = [tuple(chunk) for chunk in file_data["chunks"]]
+
+    telegram_chunk_ids = file_data["chunks"]
 
     # Fetch all file downloading URLs
     file_urls = []
-    for file_id in file_ids:
-        file_path = await get_file_from_telegram(file_id)
+    for telegram_chunk_id, chunk_id in telegram_chunk_ids:
+        file_path = await get_file_from_telegram(telegram_chunk_id)
         file_url = f"https://api.telegram.org/file/bot{TELEGRAM_BOT_TOKEN}/{file_path}"
-        file_urls.append(file_url)
+        file_urls.append((chunk_id, file_url))
 
     return file_urls
 
@@ -215,13 +203,17 @@ async def send_file_to_telegram(chunk: UploadFile = File(...)):
     if not TELEGRAM_BOT_TOKEN or not CHAT_ID:
         raise ValueError("Missing elements")
     url = f"https://api.telegram.org/bot{TELEGRAM_BOT_TOKEN}/sendDocument"
+
     try:
         files = {"document": (filename, io.BytesIO(chunk_bytes))}
         data = {"chat_id": CHAT_ID}
+        timeout = httpx.Timeout(connect=5.0, read=10.0, write=35.0, pool=5.0)
 
-        async with httpx.AsyncClient() as client:
+        async with httpx.AsyncClient(timeout=timeout) as client:
             response = await client.post(url, data=data, files=files)
 
         return response
+    except httpx.TimeoutException as e:
+        raise RuntimeError("Timeout:", e)
     except Exception as e:
         raise RuntimeError(f"Failed to send file to Telegram: {e}")
