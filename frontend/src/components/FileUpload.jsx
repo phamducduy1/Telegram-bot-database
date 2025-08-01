@@ -7,6 +7,7 @@ const FileUpload = ({ onFileSelect }) => {
     const [selectedFile, setSelectedFile] = useState(null);
     const [isFileSubmitted, setIsFileSubmitted] = useState(false);
     const [isZoomed, setIsZoomed] = useState(false);
+    
     const MAX_PARALLEL_UPLOAD = 3;
 
     useEffect(() => {

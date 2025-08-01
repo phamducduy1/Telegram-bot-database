@@ -95,18 +95,30 @@ async def get_file(file_id: str):
     )
 
 
-@router.get("/file/get/chunked")
-async def get_chunk(chunk_url: str):
+@router.get("/file/get/chunk")
+async def get_chunk(chunk_id: str):
+
+    file_path = await get_file_from_telegram(chunk_id)
+    file_url = f"https://api.telegram.org/file/bot{TELEGRAM_BOT_TOKEN}/{file_path}"
+
+    async with httpx.AsyncClient() as client:
+        head_response = await client.head(file_url)
+        content_length = head_response.headers.get("content-length")
+
     async def generator():
         async with httpx.AsyncClient() as client:
-            async with client.stream("GET", chunk_url, timeout=35.0) as response:
+            async with client.stream("GET", file_url, timeout=35.0) as response:
                 async for chunk in response.aiter_bytes():
                     yield chunk
 
-    return StreamingResponse(generator(), media_type="application/octet-stream")
+    headers = {"Content-Length": content_length} if content_length else {}
+
+    return StreamingResponse(
+        generator(), media_type="application/octet-stream", headers=headers
+    )
 
 
-@router.get("/file/get/getChunkIds")
+@router.get("/file/get/get-chunk-info")
 async def get_chunk_ids(file_id: str):
     file_data = r.get(file_id)
 
@@ -120,12 +132,9 @@ async def get_chunk_ids(file_id: str):
 
     telegram_chunk_ids = file_data["chunks"]
 
-    # Fetch all file downloading URLs
     file_urls = []
-    for telegram_chunk_id, chunk_id in telegram_chunk_ids:
-        file_path = await get_file_from_telegram(telegram_chunk_id)
-        file_url = f"https://api.telegram.org/file/bot{TELEGRAM_BOT_TOKEN}/{file_path}"
-        file_urls.append({"id": chunk_id, "url": file_url})
+    for telegram_chunk_id, chunk_idx in telegram_chunk_ids:
+        file_urls.append({"idx": chunk_idx, "chunk_id": telegram_chunk_id})
 
     return file_urls
 
@@ -207,7 +216,7 @@ async def send_file_to_telegram(chunk: UploadFile = File(...)):
     try:
         files = {"document": (filename, io.BytesIO(chunk_bytes))}
         data = {"chat_id": CHAT_ID}
-        timeout = httpx.Timeout(connect=5.0, read=10.0, write=35.0, pool=5.0)
+        timeout = httpx.Timeout(connect=5.0, read=15.0, write=35.0, pool=5.0)
 
         async with httpx.AsyncClient(timeout=timeout) as client:
             response = await client.post(url, data=data, files=files)
