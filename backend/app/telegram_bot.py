@@ -23,6 +23,7 @@ async def upload_chunked_file(
     chunk: UploadFile = File(...),
     file_id: str = Form(...),
     total_chunks: int = Form(...),
+    file_size: int = Form(None),
 ):
     try:
         response = await send_file_to_telegram(chunk)
@@ -30,16 +31,17 @@ async def upload_chunked_file(
         document_info = response.json().get("result", {}).get("document", {})
         telegram_file_id = document_info.get("file_id")
 
-        # Store [filename, [file_id_1, ...]] in Redis
-
         current_stored = r.get(file_id)
         if current_stored:
             stored_data = json.loads(current_stored)
             filename = stored_data["filename"]
             file_ids = stored_data["chunks"]
+            file_size = stored_data.get("file_size", file_size)
+            upload_time = stored_data.get("upload_time")
         else:
             filename = "".join(chunk.filename.split("_")[:-2])
             file_ids = []
+            upload_time = int(time.time())
         chunk_id = int(chunk.filename.split("_")[-1])
         file_ids.append((telegram_file_id, chunk_id))
 
@@ -47,6 +49,8 @@ async def upload_chunked_file(
             "filename": filename,
             "total_chunks": total_chunks,
             "chunks": file_ids,
+            "file_size": file_size,
+            "upload_time": upload_time,
         }
         r.set(file_id, json.dumps(file_metadata))
 
@@ -62,8 +66,11 @@ async def get_db_info(key: str = ""):
         file_ids = r.keys("*")
         for file_id in file_ids:
             file_information = r.get(file_id)
-            filename = json.loads(file_information)["filename"]
-            files_information.append((file_id, filename))
+            file_information = json.loads(file_information)
+            filename = file_information["filename"]
+            file_size = file_information["file_size"]
+            upload_time = file_information["upload_time"]
+            files_information.append((file_id, filename, file_size, upload_time))
         return files_information
     object_information = r.get(key)
     info = json.loads(object_information)
@@ -216,7 +223,7 @@ async def send_file_to_telegram(chunk: UploadFile = File(...)):
     try:
         files = {"document": (filename, io.BytesIO(chunk_bytes))}
         data = {"chat_id": CHAT_ID}
-        timeout = httpx.Timeout(connect=5.0, read=15.0, write=35.0, pool=5.0)
+        timeout = httpx.Timeout(connect=5.0, read=20.0, write=35.0, pool=5.0)
 
         async with httpx.AsyncClient(timeout=timeout) as client:
             response = await client.post(url, data=data, files=files)
