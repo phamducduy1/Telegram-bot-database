@@ -107,7 +107,7 @@ async def get_chunk(chunk_id: str):
 
     file_path = await get_file_from_telegram(chunk_id)
     file_url = f"https://api.telegram.org/file/bot{TELEGRAM_BOT_TOKEN}/{file_path}"
-
+    print(file_url)
     async with httpx.AsyncClient() as client:
         head_response = await client.head(file_url)
         content_length = head_response.headers.get("content-length")

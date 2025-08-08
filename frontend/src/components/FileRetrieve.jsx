@@ -383,30 +383,72 @@ const FileRetrieve = () => {
                                     ).toLocaleString()}
                                 </span>
                             </div>
-                            <button
-                                className={`mt-2 px-4 py-2 rounded bg-blue-600 hover:bg-blue-500 transition-colors flex items-center gap-2 font-semibold ${
-                                    downloadingFileId === id
-                                        ? "opacity-50 cursor-not-allowed"
-                                        : ""
-                                }`}
-                                disabled={downloadingFileId === id}
-                                onClick={() =>
-                                    startConcurrentDownload(id, fileData.name)
-                                }
-                                onMouseEnter={(e) =>
-                                    e.currentTarget.classList.add("scale-105")
-                                }
-                                onMouseLeave={(e) =>
-                                    e.currentTarget.classList.remove(
-                                        "scale-105"
-                                    )
-                                }
-                            >
-                                <Download className="w-4 h-4" />
-                                {downloadingFileId === id
-                                    ? "Downloading..."
-                                    : "Download"}
-                            </button>
+                            <div className="flex flex-r gap-5 justify-between">
+                                <button
+                                    className={`mt-2 px-4 py-2 rounded bg-blue-600 hover:bg-blue-500 transition-colors flex items-center gap-2 w-full justify-center font-semibold ${
+                                        downloadingFileId === id
+                                            ? "opacity-50 cursor-not-allowed"
+                                            : ""
+                                    }`}
+                                    disabled={downloadingFileId === id}
+                                    onClick={() =>
+                                        startConcurrentDownload(
+                                            id,
+                                            fileData.name
+                                        )
+                                    }
+                                    onMouseEnter={(e) => {
+                                        e.currentTarget.classList.add(
+                                            "scale-105"
+                                        );
+                                        e.currentTarget.title =
+                                            "Slower but controlled download";
+                                    }}
+                                    onMouseLeave={(e) => {
+                                        e.currentTarget.classList.remove(
+                                            "scale-105"
+                                        );
+                                        e.currentTarget.title = null;
+                                    }}
+                                >
+                                    <Download className="w-4 h-4" />
+                                    {downloadingFileId === id
+                                        ? "Downloading..."
+                                        : "Download"}
+                                </button>
+                                <button
+                                    className={`mt-2 px-4 py-2 rounded bg-blue-600 hover:bg-blue-500 transition-colors flex items-center gap-2 w-full justify-center font-semibold ${
+                                        downloadingFileId === id
+                                            ? "opacity-50 cursor-not-allowed"
+                                            : ""
+                                    }`}
+                                    disabled={downloadingFileId === id}
+                                    onClick={() =>
+                                        downloadFileConcurrent(
+                                            id,
+                                            fileData.name
+                                        )
+                                    }
+                                    onMouseEnter={(e) => {
+                                        e.currentTarget.classList.add(
+                                            "scale-105"
+                                        );
+                                        e.currentTarget.title =
+                                            "Fast download might freeze your browser";
+                                    }}
+                                    onMouseLeave={(e) => {
+                                        e.currentTarget.classList.remove(
+                                            "scale-105"
+                                        );
+                                        e.currentTarget.title = null;
+                                    }}
+                                >
+                                    <Download className="w-4 h-4" />
+                                    {downloadingFileId === id
+                                        ? "Downloading..."
+                                        : "Fast Download"}
+                                </button>
+                            </div>
                             {downloadingFileId === id && chunks.length > 0 && (
                                 <div className="mt-2">
                                     <div className="text-xs mb-1 text-gray-400">
