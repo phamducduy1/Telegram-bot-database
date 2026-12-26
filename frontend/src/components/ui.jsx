@@ -7,7 +7,7 @@ const styles = {
 export const Button = ({ look = "plain", className = "", ...props }) => (
     <button
         type="button"
-        className={`px-3 py-1.5 rounded text-sm font-semibold transition-colors flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed ${styles[look]} ${className}`}
+        className={`px-3 py-1.5 pointer-coarse:min-h-11 pointer-coarse:min-w-11 rounded text-sm font-semibold transition-colors flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed ${styles[look]} ${className}`}
         {...props}
     />
 );

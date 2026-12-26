@@ -51,7 +51,7 @@ const ShareForm = ({ create, disabled, children }) => {
                 <label className="text-sm text-gray-300 flex-1">
                     Link works for{" "}
                     <select
-                        className="rounded bg-gray-900 border border-gray-600 px-2 py-1"
+                        className="rounded bg-gray-900 border border-gray-600 px-2 py-1 pointer-coarse:text-base pointer-coarse:py-2"
                         value={days}
                         onChange={(e) => setDays(Number(e.target.value))}
                     >
@@ -70,7 +70,7 @@ const ShareForm = ({ create, disabled, children }) => {
                     <input
                         readOnly
                         aria-label="Share link"
-                        className="flex-1 min-w-0 rounded bg-gray-900 border border-gray-600 px-2 py-1 text-sm"
+                        className="flex-1 min-w-0 rounded bg-gray-900 border border-gray-600 px-2 py-1 text-sm pointer-coarse:text-base pointer-coarse:py-2"
                         value={link}
                         onFocus={(e) => e.target.select()}
                     />

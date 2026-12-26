@@ -119,31 +119,34 @@ function Storage({ session, onLogout }) {
             <header className="max-w-6xl mx-auto p-4 flex flex-wrap items-center gap-2">
                 <h1 className="text-xl font-bold flex-1">Storage</h1>
                 <span className="text-sm text-gray-400">{session.username}</span>
-                <Button onClick={() => setChangingPassword((v) => !v)}>Change password</Button>
-                <Button
-                    onClick={() => {
-                        if (!isBusy() || confirm("Transfers are still running. Log out anyway?")) onLogout();
-                    }}
-                >
-                    Log out
-                </Button>
+                <div className="flex gap-2 w-full sm:w-auto">
+                    <Button onClick={() => setChangingPassword((v) => !v)}>Change password</Button>
+                    <Button
+                        onClick={() => {
+                            if (!isBusy() || confirm("Transfers are still running. Log out anyway?")) onLogout();
+                        }}
+                    >
+                        Log out
+                    </Button>
+                </div>
             </header>
             <main className="max-w-6xl mx-auto p-4 space-y-6">
                 {changingPassword && (
                     <PasswordForm username={session.username} onClose={() => setChangingPassword(false)} />
                 )}
-                <div className="grid md:grid-cols-2 gap-8 items-start *:min-w-0">
-                    <div className="space-y-8">
-                        <FileUpload session={session} pending={pending} transfers={transfers} onChange={refresh} />
-                        <Sharing session={session} shares={shares} error={shareError} onChange={refreshShares} />
+                {/* One column on phones, with the files above the shared links. */}
+                <div className="grid md:grid-cols-2 md:grid-rows-[auto_1fr] gap-8 items-start *:min-w-0">
+                    <FileUpload session={session} pending={pending} transfers={transfers} onChange={refresh} />
+                    <div className="md:col-start-2 md:row-start-1 md:row-span-2">
+                        <FileRetrieve
+                            session={session}
+                            files={files}
+                            error={error}
+                            transfers={transfers}
+                            onChange={refreshAll}
+                        />
                     </div>
-                    <FileRetrieve
-                        session={session}
-                        files={files}
-                        error={error}
-                        transfers={transfers}
-                        onChange={refreshAll}
-                    />
+                    <Sharing session={session} shares={shares} error={shareError} onChange={refreshShares} />
                 </div>
             </main>
         </div>

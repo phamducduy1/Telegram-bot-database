@@ -16,7 +16,8 @@ channel. A Cloudflare Worker passes the chunks along and a D1 (SQLite) database 
 | `pnpm dev` | Runs locally on port 8787. Uses the **real** Telegram channel but a local database. Build the frontend first. |
 | `pnpm test` | Backend and browser tests against a fake Telegram |
 
-Browser tests need `pnpm exec playwright-core install chromium-headless-shell firefox` once.
+Browser tests need `pnpm exec playwright-core install --with-deps chromium-headless-shell firefox webkit` once.
+WebKit stands in for Safari, and `--phone` runs emulate a touch phone.
 
 ## Setup from scratch
 
@@ -51,6 +52,11 @@ Browser tests need `pnpm exec playwright-core install chromium-headless-shell fi
 Share a file from its row, or type a text under "Shared links". Anyone with the link can open it, without an
 account, for 1, 7 or 30 days or until you remove it. The decryption secret is in the part of the link after `#`,
 which browsers don't send to the server. Removing a link doesn't take back what someone already downloaded.
+
+## Phones
+
+Works in current mobile browsers (iOS 17.4 or newer). Keep the page open and in front during a transfer: phones pause
+hidden pages. The screen is kept on while transfers run. If one is interrupted, retry it or choose the same file again.
 
 ## Backups
 

@@ -51,7 +51,7 @@ const FileRow = ({ session, file, busy, onChange }) => {
                         autoFocus
                         aria-label="New name"
                         maxLength={255}
-                        className="flex-1 min-w-0 rounded bg-gray-900 border border-gray-600 px-2 py-1 text-sm"
+                        className="flex-1 min-w-0 rounded bg-gray-900 border border-gray-600 px-2 py-1 text-sm pointer-coarse:text-base pointer-coarse:py-2"
                         value={name}
                         onChange={(e) => setName(e.target.value)}
                     />
@@ -62,7 +62,7 @@ const FileRow = ({ session, file, busy, onChange }) => {
                 </form>
             )}
             <div className="flex flex-wrap items-center gap-2">
-                <p className="text-xs text-gray-400 flex-1">
+                <p className="text-xs text-gray-400 basis-full sm:basis-0 sm:flex-1">
                     {formatBytes(meta?.size ?? file.size)} · {new Date(file.created_at * 1000).toLocaleString()}
                     {unfinished && (
                         <span className="block text-yellow-300">

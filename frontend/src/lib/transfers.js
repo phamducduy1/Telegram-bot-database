@@ -1,13 +1,14 @@
 import { api, getChunk, putChunk } from "./api";
 import * as c from "./crypto";
+import { isPhone, keepAwake } from "./device";
 import { Slots, runChunks, withRetry } from "./flow";
 import { zipChunks, zipSize } from "./folders";
 import { openSink } from "./sinks";
 
 // Memory use is bounded by these: each slot holds one chunk, before and after
 // encryption, across all transfers. (Folder zips prepare one more ahead.)
-const uploadSlots = new Slots(3);
-const downloadSlots = new Slots(3);
+const uploadSlots = new Slots(isPhone ? 2 : 3);
+const downloadSlots = new Slots(isPhone ? 2 : 3);
 const fileSlots = new Slots(3);
 
 // --- State shown in the interface ------------------------------------------
@@ -21,6 +22,7 @@ function changed() {
     timer ??= setTimeout(() => {
         timer = undefined;
         snapshot = items.map((i) => ({ ...i }));
+        keepAwake(isBusy());
         listeners.forEach((fn) => fn());
     }, 150);
 }
@@ -156,17 +158,22 @@ async function createFile(item, session, meta, signal) {
     item.fileKey = key;
 }
 
-async function sendChunk(item, index, data, track, signal) {
-    const sealed = await c.sealChunk(item.fileKey, item.fileId, index, data);
+// Takes a function so that the unencrypted copy can be freed before sending.
+async function sendChunk(item, index, read, track, signal) {
+    const seal = async () => {
+        const data = await read();
+        return [data.byteLength, await c.sealChunk(item.fileKey, item.fileId, index, data)];
+    };
+    const [length, sealed] = await seal();
     await withRetry(
         () =>
             putChunk(`/api/files/${item.fileId}/chunks/${index}`, sealed, {
                 signal,
-                onProgress: (n) => track.set(index, Math.min(n, data.byteLength)),
+                onProgress: (n) => track.set(index, Math.min(n, length)),
             }),
         retryOptions(item, signal)
     );
-    track.finish(index, data.byteLength);
+    track.finish(index, length);
 }
 
 async function finishFile(item, meta, signal) {
@@ -218,12 +225,13 @@ async function uploadFile(item, file, session, signal) {
         slots: uploadSlots,
         signal,
         start: async (i, inner) => {
-            const data = await slice(i)
-                .arrayBuffer()
-                .catch(() => {
-                    throw new Error("The file was changed, moved or can't be read");
-                });
-            await sendChunk(item, i, data, track, inner);
+            const read = () =>
+                slice(i)
+                    .arrayBuffer()
+                    .catch(() => {
+                        throw new Error("The file was changed, moved or can't be read");
+                    });
+            await sendChunk(item, i, read, track, inner);
         },
     });
     await finishFile(item, meta, signal);
@@ -252,7 +260,7 @@ async function uploadFolder(item, folder, session, signal) {
         signal,
         start: async ([i, data], inner) => {
             size += data.length;
-            await sendChunk(item, i, data, track, inner);
+            await sendChunk(item, i, () => data, track, inner);
         },
     });
     await finishFile(item, { ...meta, size }, signal);

@@ -66,7 +66,7 @@ const Sharing = ({ session, shares, error, onChange }) => {
                         aria-label="Text to share"
                         placeholder="Type or paste text to share"
                         rows={3}
-                        className="w-full rounded bg-gray-900 border border-gray-600 px-2 py-1 text-sm"
+                        className="w-full rounded bg-gray-900 border border-gray-600 px-2 py-1 text-sm pointer-coarse:text-base pointer-coarse:py-2"
                         value={text}
                         onChange={(e) => setText(e.target.value)}
                     />

@@ -73,8 +73,8 @@ const FileUpload = ({ session, pending, transfers, onChange }) => {
                     </div>
                 </div>
             )}
-            <div className="flex flex-col items-center gap-4 border-2 border-dashed border-gray-700 rounded-xl p-8">
-                <p className="text-center">Drop files or folders anywhere on this page</p>
+            <div className="flex flex-col items-center gap-4 border-2 border-dashed border-gray-700 rounded-xl p-8 pointer-coarse:p-4">
+                <p className="text-center pointer-coarse:hidden">Drop files or folders anywhere on this page</p>
                 <div className="flex flex-wrap justify-center gap-2">
                     <Button look="primary" onClick={() => fileInput.current.click()}>
                         <FileUp className="w-4 h-4" />

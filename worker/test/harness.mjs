@@ -18,7 +18,9 @@ const freePort = () =>
     });
   });
 
-export async function start() {
+// Safari only keeps secure cookies over HTTPS, even on localhost.
+export async function start({ https = false } = {}) {
+  if (https) process.env.NODE_TLS_REJECT_UNAUTHORIZED = "0"; // self-signed
   const dir = mkdtempSync(join(process.env.TEST_DIR || tmpdir(), "storage-test-"));
   const mock = await startMock(join(dir, "telegram"));
   const BACKUP_KEY = randomBytes(32).toString("hex");
@@ -36,13 +38,13 @@ export async function start() {
   const port = await freePort();
   const child = spawn(
     "pnpm",
-    ["exec", "wrangler", "dev", "--port", String(port), "--inspector-port", String(await freePort()), "--persist-to", state, "--env-file", envFile, "--var", `TELEGRAM_API:${mock.url}`],
+    ["exec", "wrangler", "dev", "--local-protocol", https ? "https" : "http", "--port", String(port), "--inspector-port", String(await freePort()), "--persist-to", state, "--env-file", envFile, "--var", `TELEGRAM_API:${mock.url}`],
     { cwd, env, detached: true, stdio: ["ignore", "pipe", "pipe"] },
   );
   let log = "";
   child.stdout.on("data", (d) => (log += d));
   child.stderr.on("data", (d) => (log += d));
-  const url = `http://localhost:${port}`;
+  const url = `${https ? "https" : "http"}://localhost:${port}`;
   const stop = () => {
     try {
       process.kill(-child.pid, "SIGTERM");
