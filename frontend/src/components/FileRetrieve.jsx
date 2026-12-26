@@ -1,11 +1,14 @@
 import { useState } from "react";
-import { Download, FileText, Folder, HardDrive, Pencil, RefreshCw, Trash2 } from "lucide-react";
+import { Download, FileText, Folder, HardDrive, Pencil, RefreshCw, Share2, Trash2 } from "lucide-react";
+import { shareFile } from "../lib/shares";
 import { download, removeFile, rename } from "../lib/transfers";
+import ShareForm from "./ShareForm";
 import TransferList from "./TransferList";
 import { Button, ErrorText, formatBytes } from "./ui";
 
-const FileRow = ({ file, busy, onChange }) => {
+const FileRow = ({ session, file, busy, onChange }) => {
     const [name, setName] = useState(null); // a string while renaming
+    const [sharing, setSharing] = useState(false);
     const [confirming, setConfirming] = useState(false);
     const [error, setError] = useState("");
     const [working, setWorking] = useState(false);
@@ -84,6 +87,13 @@ const FileRow = ({ file, busy, onChange }) => {
                                     <Download className="w-4 h-4" />
                                     Download
                                 </Button>
+                                <Button
+                                    aria-label={`Share ${meta.name}`}
+                                    aria-expanded={sharing}
+                                    onClick={() => setSharing((v) => !v)}
+                                >
+                                    <Share2 className="w-4 h-4" />
+                                </Button>
                                 <Button aria-label={`Rename ${meta.name}`} onClick={() => setName(meta.name)}>
                                     <Pencil className="w-4 h-4" />
                                 </Button>
@@ -99,12 +109,21 @@ const FileRow = ({ file, busy, onChange }) => {
                     </>
                 )}
             </div>
+            {sharing && (
+                <ShareForm
+                    create={async (days) => {
+                        const link = await shareFile(session, file, days);
+                        onChange();
+                        return link;
+                    }}
+                />
+            )}
             <ErrorText>{error}</ErrorText>
         </li>
     );
 };
 
-const FileRetrieve = ({ files, error, transfers, onChange }) => {
+const FileRetrieve = ({ session, files, error, transfers, onChange }) => {
     const [refreshing, setRefreshing] = useState(false);
     const downloads = transfers.filter((t) => t.kind === "download");
     const running = (t) => t.state === "active" || t.state === "queued";
@@ -137,7 +156,13 @@ const FileRetrieve = ({ files, error, transfers, onChange }) => {
             {shown?.length ? (
                 <ul className="space-y-2">
                     {shown.map((file) => (
-                        <FileRow key={file.id} file={file} busy={downloading.has(file.id)} onChange={onChange} />
+                        <FileRow
+                            key={file.id}
+                            session={session}
+                            file={file}
+                            busy={downloading.has(file.id)}
+                            onChange={onChange}
+                        />
                     ))}
                 </ul>
             ) : (

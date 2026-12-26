@@ -20,13 +20,13 @@ function toError(status, body, path) {
     );
 }
 
-export async function api(method, path, body, signal) {
+export async function api(method, path, body, signal, headers) {
     let res;
     try {
         res = await fetch(path, {
             method,
             signal,
-            headers: body && { "content-type": "application/json" },
+            headers: body ? { "content-type": "application/json", ...headers } : headers,
             body: body && JSON.stringify(body),
         });
     } catch (err) {
@@ -79,7 +79,7 @@ export function putChunk(path, blob, { signal, onProgress }) {
     });
 }
 
-export async function getChunk(path, length, { signal, onProgress }) {
+export async function getChunk(path, length, { signal, onProgress, headers }) {
     const stalled = new AbortController();
     let stall;
     const alive = () => {
@@ -89,6 +89,7 @@ export async function getChunk(path, length, { signal, onProgress }) {
     alive();
     try {
         const res = await fetch(path, {
+            headers,
             signal: AbortSignal.any([signal, stalled.signal]),
         });
         if (!res.ok) {

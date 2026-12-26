@@ -20,8 +20,8 @@ const MAX_JSON = 16 * 1024;
 
 // Reads a small JSON body and checks each field against `shape`, which maps a
 // name to a RegExp (strings) or a [min, max] pair (integers).
-export async function readJson(request, shape) {
-  if (Number(request.headers.get("content-length") ?? Infinity) > MAX_JSON) {
+export async function readJson(request, shape, limit = MAX_JSON) {
+  if (Number(request.headers.get("content-length") ?? Infinity) > limit) {
     throw new HttpError(413, "Request too large");
   }
   const body = await request.json().catch(() => null);

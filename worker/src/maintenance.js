@@ -27,7 +27,7 @@ export async function drainDeletions(env) {
 export async function cleanup(env) {
   const t = now();
   await env.DB.batch(
-    ["sessions", "invites", "login_attempts"].map((table) =>
+    ["sessions", "invites", "login_attempts", "shares"].map((table) =>
       env.DB.prepare(`DELETE FROM ${table} WHERE expires_at <= ?`).bind(t),
     ),
   );
@@ -41,7 +41,8 @@ export async function cleanup(env) {
 
 // Sends an encrypted copy of the database to the chat. Format: 12-byte IV +
 // AES-256-GCM of one JSON array per line: [table, [row, ...]]. SQLite builds the
-// JSON to save CPU here. Restore with scripts/restore.mjs.
+// JSON to save CPU here. Restore with scripts/restore.mjs. Share links are
+// left out: they are temporary and can be made again.
 const TABLES = {
   users: ["id", "username", "salt", "iterations", "auth_hash", "master_wrapped", "recovery_hash", "master_recovery", "created_at"],
   files: ["id", "user_id", "status", "key_wrapped", "meta", "size", "chunk_size", "chunk_count", "created_at", "updated_at"],

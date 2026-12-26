@@ -4,16 +4,25 @@ import FileRetrieve from "./components/FileRetrieve";
 import FileUpload from "./components/FileUpload";
 import PasswordForm from "./components/PasswordForm";
 import RecoveryKey from "./components/RecoveryKey";
+import SharedPage from "./components/SharedPage";
+import Sharing from "./components/Sharing";
 import { Button } from "./components/ui";
 import { setUnauthorizedHandler } from "./lib/api";
 import { logout, resume } from "./lib/session";
+import { listShares } from "./lib/shares";
 import { getTransfers, isBusy, listFiles, reset, subscribe } from "./lib/transfers";
 
-// Invite links look like /#invite=TOKEN. The part after # is never sent to
-// the server when the page loads, so it stays out of request logs.
-const INVITE = new URLSearchParams(location.hash.slice(1)).get("invite");
+// Links look like /#invite=TOKEN or /#share=SECRET. The part after # is never
+// sent to the server when the page loads, so it stays out of request logs.
+const HASH = new URLSearchParams(location.hash.slice(1));
+const INVITE = HASH.get("invite");
+const SHARE = HASH.get("share");
+// Opening another link in the same tab only changes the hash.
+window.addEventListener("hashchange", () => location.reload());
 
-function App() {
+const App = () => (SHARE === null ? <Main /> : <SharedPage secret={SHARE} />);
+
+function Main() {
     const [session, setSession] = useState(undefined); // undefined = checking
     const [invite, setInvite] = useState(INVITE);
     const [newKey, setNewKey] = useState(null);
@@ -67,8 +76,19 @@ function App() {
 function Storage({ session, onLogout }) {
     const [files, setFiles] = useState(null);
     const [error, setError] = useState("");
+    const [shares, setShares] = useState(null);
+    const [shareError, setShareError] = useState("");
     const [changingPassword, setChangingPassword] = useState(false);
     const transfers = useSyncExternalStore(subscribe, getTransfers);
+
+    const refreshShares = useCallback(async () => {
+        try {
+            setShares(await listShares(session));
+            setShareError("");
+        } catch (err) {
+            setShareError(err.message);
+        }
+    }, [session]);
 
     const refresh = useCallback(async () => {
         try {
@@ -79,12 +99,15 @@ function Storage({ session, onLogout }) {
         }
     }, [session]);
 
+    // Deleting a file also removes its links.
+    const refreshAll = useCallback(() => Promise.all([refresh(), refreshShares()]), [refresh, refreshShares]);
+
     useEffect(() => {
-        refresh();
+        refreshAll();
         const warn = (e) => isBusy() && e.preventDefault();
         window.addEventListener("beforeunload", warn);
         return () => window.removeEventListener("beforeunload", warn);
-    }, [refresh]);
+    }, [refreshAll]);
 
     const pending = useMemo(
         () => (files ?? []).filter((f) => f.status === "uploading" && f.meta && !f.meta.folder),
@@ -110,8 +133,17 @@ function Storage({ session, onLogout }) {
                     <PasswordForm username={session.username} onClose={() => setChangingPassword(false)} />
                 )}
                 <div className="grid md:grid-cols-2 gap-8 items-start *:min-w-0">
-                    <FileUpload session={session} pending={pending} transfers={transfers} onChange={refresh} />
-                    <FileRetrieve files={files} error={error} transfers={transfers} onChange={refresh} />
+                    <div className="space-y-8">
+                        <FileUpload session={session} pending={pending} transfers={transfers} onChange={refresh} />
+                        <Sharing session={session} shares={shares} error={shareError} onChange={refreshShares} />
+                    </div>
+                    <FileRetrieve
+                        session={session}
+                        files={files}
+                        error={error}
+                        transfers={transfers}
+                        onChange={refreshAll}
+                    />
                 </div>
             </main>
         </div>
