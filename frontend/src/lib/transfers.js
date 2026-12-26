@@ -260,8 +260,10 @@ async function uploadFolder(item, folder, session, signal) {
 
 // --- Downloads ---------------------------------------------------------------
 
+// `file.chunks` says where to fetch from when it isn't the user's own file.
 export function download(file) {
     const { name, size, chunks } = file.meta;
+    const { path, headers } = file.chunks ?? { path: `/api/files/${file.id}/chunks` };
     const item = { id: crypto.randomUUID(), kind: "download", name, total: size, sourceId: file.id };
     item.start = () =>
         run(item, async (signal) => {
@@ -282,10 +284,11 @@ export function download(file) {
                         const length = Math.min(file.chunk_size, size - position);
                         const data = await withRetry(async () => {
                             const sealed = await getChunk(
-                                `/api/files/${file.id}/chunks/${i}`,
+                                `${path}/${i}`,
                                 length + c.CHUNK_OVERHEAD,
                                 {
                                     signal: inner,
+                                    headers,
                                     onProgress: (n) => track.set(i, Math.min(n, length)),
                                 }
                             );

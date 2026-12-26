@@ -155,6 +155,62 @@ test("a repeated chunk keeps one copy; delete removes chunks from Telegram", asy
   assert.equal(mine().length, 0);
 });
 
+test("share links open one file or text, without an account, until removed", async () => {
+  const f = await newFile(alice);
+  const data = bytes(500);
+  await f.put(0, data);
+  const { body: { files } } = await alice.call("GET", "/api/files");
+  const { key_wrapped } = files.find((x) => x.id === f.id);
+  const share = async (user, file_id, seal, days = 7) => {
+    const s = await c.newShare();
+    const owner_info = await c.sealShareInfo(user.key, s.token, { secret: s.secret, label: "x" });
+    const res = await user.call("POST", "/api/shares", { token: s.token, file_id, sealed: await seal(s.key), owner_info, days });
+    return { ...s, res, headers: { "x-share-token": s.token } };
+  };
+  const fileKey = (key) => c.shareFileKey(alice.key, key, f.id, key_wrapped);
+  assert.equal((await share(alice, f.id, fileKey)).res.status, 404); // still uploading
+  await finish(alice, f, 500, 1);
+  assert.equal((await share(bob, f.id, fileKey)).res.status, 404); // not Bob's
+  assert.equal((await share(alice, f.id, fileKey, 31)).res.status, 400);
+  const link = await share(alice, f.id, fileKey);
+  assert.equal(link.res.status, 201);
+
+  const anon = client();
+  const got = await anon("GET", "/api/share", undefined, link.headers);
+  assert.equal(got.status, 200);
+  const key = await c.openSharedFileKey(link.key, f.id, got.body.sealed);
+  assert.deepEqual(await c.openMeta(key, f.id, got.body.meta), { name: "x" });
+  const chunk = await anon("GET", "/api/share/chunks/0", undefined, link.headers);
+  assert.deepEqual(await c.openChunk(key, f.id, 0, chunk.body), data);
+  assert.equal((await anon("GET", "/api/share/chunks/1", undefined, link.headers)).status, 404);
+  // The link gives access to nothing else.
+  assert.equal((await anon("GET", `/api/files/${f.id}`, undefined, link.headers)).status, 401);
+  assert.equal((await anon("GET", "/api/share")).status, 404);
+  assert.equal((await anon("GET", "/api/share", undefined, { "x-share-token": "A".repeat(43) })).status, 404);
+
+  const text = "\ufeffxin chào 👋\n" + "é".repeat(99_000);
+  const note = await share(alice, "", (k) => c.sealSharedText(k, text));
+  assert.equal(note.res.status, 201);
+  assert.equal(await c.openSharedText(note.key, (await anon("GET", "/api/share", undefined, note.headers)).body.sealed), text);
+  assert.equal((await anon("GET", "/api/share/chunks/0", undefined, note.headers)).status, 404);
+
+  const { body: { shares } } = await alice.call("GET", "/api/shares");
+  assert.equal(shares.length, 2);
+  for (const s of shares) assert.ok([link.secret, note.secret].includes((await c.openShareInfo(alice.key, s.id, s.owner_info)).secret));
+  assert.ok(!JSON.stringify(shares).includes(link.secret));
+  assert.deepEqual((await bob.call("GET", "/api/shares")).body.shares, []);
+  assert.equal((await bob.call("DELETE", `/api/shares/${note.res.body.id}`)).status, 404);
+  assert.equal((await alice.call("DELETE", `/api/shares/${note.res.body.id}`)).status, 200);
+  assert.equal((await anon("GET", "/api/share", undefined, note.headers)).status, 404);
+
+  app.d1(["execute", "DB", "--command", `UPDATE shares SET expires_at = 1 WHERE id = '${link.res.body.id}'`]);
+  assert.equal((await anon("GET", "/api/share", undefined, link.headers)).status, 404);
+  assert.equal((await anon("GET", "/api/share/chunks/0", undefined, link.headers)).status, 404);
+  const last = await share(alice, f.id, fileKey);
+  assert.equal((await alice.call("DELETE", `/api/files/${f.id}`)).status, 200); // takes its links along
+  assert.equal((await anon("GET", "/api/share", undefined, last.headers)).status, 404);
+});
+
 test("password change and recovery keep the files readable and end old sessions", async () => {
   const old = await login("bob", "battery staple");
   const f = await newFile(bob);

@@ -5,11 +5,13 @@ import * as auth from "./auth.js";
 import * as files from "./files.js";
 import { HttpError, json } from "./http.js";
 import { backup, cleanup, drainDeletions } from "./maintenance.js";
+import * as shares from "./shares.js";
 
 // Must match wrangler.jsonc. Not exported: a Worker entry may only export handlers.
 const BACKUP_CRON = "43 19 * * *";
 
 const ID = "([0-9a-f-]{36})";
+const compile = ([method, path, handler]) => [method, new RegExp(`^${path}$`), handler];
 const PUBLIC = [
   ["POST", "/api/auth/params", auth.params],
   ["POST", "/api/auth/login", auth.login],
@@ -18,7 +20,9 @@ const PUBLIC = [
   ["POST", "/api/auth/recover", auth.recover],
   ["POST", "/api/auth/recover/finish", auth.recoverFinish],
   ["POST", "/api/auth/password", auth.changePassword], // checks the session itself
-];
+  ["GET", "/api/share", shares.open], // these two check the link's token
+  ["GET", "/api/share/chunks/(\\d{1,6})", shares.getChunk],
+].map(compile);
 const PRIVATE = [
   ["GET", "/api/me", (request, env, user) => json({ username: user.username })],
   ["GET", "/api/files", files.list],
@@ -29,7 +33,10 @@ const PRIVATE = [
   ["POST", `/api/files/${ID}/complete`, files.complete],
   ["PUT", `/api/files/${ID}/chunks/(\\d{1,6})`, files.putChunk],
   ["GET", `/api/files/${ID}/chunks/(\\d{1,6})`, files.getChunk],
-].map(([method, path, handler]) => [method, new RegExp(`^${path}$`), handler]);
+  ["GET", "/api/shares", shares.list],
+  ["POST", "/api/shares", shares.create],
+  ["DELETE", "/api/shares/([0-9a-f]{64})", shares.remove],
+].map(compile);
 
 async function route(request, env, ctx) {
   const url = new URL(request.url);
@@ -43,7 +50,8 @@ async function route(request, env, ctx) {
   }
 
   for (const [m, path, handler] of PUBLIC) {
-    if (m === method && path === url.pathname) return handler(request, env);
+    const match = m === method && url.pathname.match(path);
+    if (match) return handler(request, env, ...match.slice(1));
   }
   const user = await auth.requireUser(request, env);
   for (const [m, path, handler] of PRIVATE) {

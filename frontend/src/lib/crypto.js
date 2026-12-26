@@ -5,6 +5,8 @@
 //   master key   random, wrapped by the password and, separately, the recovery key
 //   file key     random per file, wrapped by the master key
 //   file key     encrypts the file's chunks and its metadata (name, type, ...)
+//   share secret random per link --HKDF--> token (sent) + key that wraps the
+//                file key or encrypts a text. The secret stays in the link's # part.
 //
 // Every ciphertext is bound to its purpose, file and position, so the server
 // cannot swap chunks, names or keys around without decryption failing.
@@ -186,3 +188,47 @@ export async function sealChunk(key, fileId, index, data) {
 
 export const openChunk = async (key, fileId, index, sealed) =>
     new Uint8Array(await open(key, sealed, chunkContext(fileId, index)));
+
+// --- Share links ------------------------------------------------------------
+
+export async function deriveShare(secret) {
+    if (!/^[A-Za-z0-9_-]{43}$/.test(secret)) {
+        throw new Error("This link is incomplete. Copy all of it and try again.");
+    }
+    const { auth, wrapKey } = await splitSecret(fromBase64(secret), "share");
+    return { secret, token: auth, key: wrapKey };
+}
+
+export const newShare = () => deriveShare(toBase64(random(32)));
+
+export async function shareFileKey(masterKey, shareKey, fileId, wrapped) {
+    const raw = await open(masterKey, fromBase64(wrapped), `v1:file:${fileId}`);
+    return sealText(shareKey, raw, `v1:share:file:${fileId}`);
+}
+
+export const openSharedFileKey = async (shareKey, fileId, sealed) =>
+    importAes(await open(shareKey, fromBase64(sealed), `v1:share:file:${fileId}`));
+
+export const sealSharedText = (shareKey, text) =>
+    sealText(shareKey, utf8.encode(text), "v1:share:text");
+
+export const openSharedText = async (shareKey, sealed) =>
+    new TextDecoder("utf-8", { ignoreBOM: true }).decode(
+        await open(shareKey, fromBase64(sealed), "v1:share:text")
+    );
+
+// The server knows a share by its token's hash, so that is what this is bound to.
+const shareContext = (id) => `v1:share:owner:${id}`;
+
+export async function sealShareInfo(masterKey, token, info) {
+    const hash = new Uint8Array(await subtle.digest("SHA-256", utf8.encode(token)));
+    const id = Array.from(hash, (b) => b.toString(16).padStart(2, "0")).join("");
+    return sealText(masterKey, utf8.encode(JSON.stringify(info)), shareContext(id));
+}
+
+export const openShareInfo = async (masterKey, id, sealed) =>
+    JSON.parse(
+        new TextDecoder().decode(
+            await open(masterKey, fromBase64(sealed), shareContext(id))
+        )
+    );

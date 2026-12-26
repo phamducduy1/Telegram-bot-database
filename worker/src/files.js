@@ -87,6 +87,10 @@ export async function getChunk(request, env, user, id, index) {
     .bind(id, Number(index), user.id)
     .first();
   if (!chunk) throw new HttpError(404, "Chunk not found");
+  return sendChunk(env, chunk);
+}
+
+export async function sendChunk(env, chunk) {
   const res = await backend(chunk.backend).get(env, JSON.parse(chunk.ref));
   return new Response(res.body, {
     headers: {
@@ -143,6 +147,7 @@ export async function updateMeta(request, env, user, id) {
 export const deleteFileStatements = (env, id) => [
   env.DB.prepare("INSERT INTO deletions (backend, ref) SELECT backend, ref FROM chunks WHERE file_id = ?").bind(id),
   env.DB.prepare("DELETE FROM chunks WHERE file_id = ?").bind(id),
+  env.DB.prepare("DELETE FROM shares WHERE file_id = ?").bind(id),
   env.DB.prepare("DELETE FROM files WHERE id = ?").bind(id),
 ];
 

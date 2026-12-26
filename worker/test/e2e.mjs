@@ -182,7 +182,7 @@ async function run(kind) {
       await drag("dragOver", 5, 5);
       const box = await overlay.boundingBox();
       assert.deepEqual([box.x, box.y, box.width, box.height], [0, 0, width, height]);
-      if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT });
+      if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}-drop.png` });
       await drag("dragOver", width / 2, height / 2); // crossing elements keeps it up
       assert.equal(await overlay.count(), 1);
       await drag("dragCancel", 0, 0);
@@ -202,6 +202,42 @@ async function run(kind) {
     for (let i = 0; app.mock.names.size > stored - 6 && i < 100; i++) await page.waitForTimeout(50);
     assert.equal(app.mock.names.size <= stored - 6, true);
     step("rename and delete");
+
+    // --- sharing, opened by someone without an account
+    const guest = await playwright[kind].launch({ executablePath: process.env[kind.toUpperCase()] || undefined });
+    try {
+      const other = await guest.newPage({ acceptDownloads: true });
+      other.on("pageerror", (e) => problems.push(e.message));
+      const requests = [];
+      other.on("request", (r) => requests.push(r.url() + JSON.stringify(r.headers())));
+      const share = page.getByTestId("share");
+      await page.getByRole("button", { name: "Share photo.jpg" }).first().click();
+      await row("photo.jpg").first().getByRole("button", { name: "Create link" }).click();
+      const link = await row("photo.jpg").first().getByLabel("Share link").inputValue();
+      await other.goto(link);
+      const [saved] = await Promise.all([other.waitForEvent("download"), other.getByRole("button", { name: "Download" }).click()]);
+      assert.equal(saved.suggestedFilename(), "photo.jpg");
+      assert.equal(sha(readFileSync(await saved.path())), sha(readFileSync(join(files, "photo.jpg"))));
+      const text = "<b>secret</b>\n  second line";
+      await page.getByLabel("Text to share").fill(text);
+      const textForm = page.locator("form", { has: page.getByLabel("Text to share") });
+      await textForm.getByRole("button", { name: "Create link" }).click();
+      const textLink = await textForm.getByLabel("Share link").inputValue();
+      await share.nth(1).waitFor();
+      await other.goto(textLink); // same tab: only the hash changes
+      await other.getByTestId("shared-text").waitFor();
+      assert.equal(await other.getByTestId("shared-text").textContent(), text);
+      for (const l of [link, textLink]) assert.ok(!requests.some((r) => r.includes(l.split("share=")[1])));
+      if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}-${kind}-share.png`, fullPage: true });
+      if (process.env.SHOT) await other.screenshot({ path: `${process.env.SHOT}-${kind}-guest.png` });
+      await page.getByRole("button", { name: /^Stop sharing <b>/ }).click();
+      await share.nth(1).waitFor({ state: "detached" });
+      await other.reload();
+      await other.getByText("has expired or was removed").waitFor();
+    } finally {
+      await guest.close();
+    }
+    step("shared file and text open without an account, and stop when removed");
 
     // --- password change, logout, recovery
     await page.getByRole("button", { name: "Change password" }).click();

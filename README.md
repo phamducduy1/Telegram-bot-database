@@ -46,11 +46,18 @@ Browser tests need `pnpm exec playwright-core install chromium-headless-shell fi
 - **`BACKUP_KEY`.** Without it the database backups can't be opened.
 - **The messages in the channel.** Each one is a piece of a file.
 
+## Sharing
+
+Share a file from its row, or type a text under "Shared links". Anyone with the link can open it, without an
+account, for 1, 7 or 30 days or until you remove it. The decryption secret is in the part of the link after `#`,
+which browsers don't send to the server. Removing a link doesn't take back what someone already downloaded.
+
 ## Backups
 
 Every day at 19:43 UTC the Worker posts an encrypted copy of the database to the channel as
 `storage-backup-<date>.bin` and keeps the latest 7. To restore, download one and follow the steps at the top of
-`worker/scripts/restore.mjs`. Uploads left unfinished for 7 days are removed.
+`worker/scripts/restore.mjs`. Uploads left unfinished for 7 days are removed. Share
+links aren't in the backup, so they stop working after a restore.
 
 ## Adding another platform
 
