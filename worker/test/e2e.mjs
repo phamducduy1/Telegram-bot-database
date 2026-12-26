@@ -171,14 +171,29 @@ async function run(kind) {
     await page.getByRole("button", { name: "Save" }).click();
     await row("renamed.zip").waitFor();
     if (kind === "chromium") {
-      const box = await page.getByTestId("dropzone").boundingBox();
       const cdp = await context.newCDPSession(page);
-      const drag = { x: box.x + 20, y: box.y + 20, data: { items: [], files: [folder, join(files, "photo.jpg")], dragOperationsMask: 1 } };
-      for (const type of ["dragEnter", "dragOver", "drop"]) await cdp.send("Input.dispatchDragEvent", { type, ...drag });
+      const { width, height } = page.viewportSize();
+      const data = { items: [], files: [folder, join(files, "photo.jpg")], dragOperationsMask: 1 };
+      const drag = (type, x, y) => cdp.send("Input.dispatchDragEvent", { type, x, y, data });
+      const overlay = page.getByTestId("drop-overlay");
+      await drag("dragEnter", 5, 5);
+      await drag("dragOver", 5, 5);
+      await overlay.waitFor();
+      await drag("dragOver", 5, 5);
+      const box = await overlay.boundingBox();
+      assert.deepEqual([box.x, box.y, box.width, box.height], [0, 0, width, height]);
+      if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT });
+      await drag("dragOver", width / 2, height / 2); // crossing elements keeps it up
+      assert.equal(await overlay.count(), 1);
+      await drag("dragCancel", 0, 0);
+      await overlay.waitFor({ state: "detached" });
+      // Far from the upload box, in the bottom right corner.
+      for (const type of ["dragEnter", "dragOver", "drop"]) await drag(type, width - 5, height - 5);
+      await overlay.waitFor({ state: "detached" });
       await row("photos.zip").waitFor();
       await checkZip();
       assert.equal(await row("photo.jpg").count(), 2);
-      step("a dropped folder and file both arrive complete");
+      step("a folder and file dropped anywhere in the window both arrive complete");
     }
     const stored = app.mock.names.size;
     await page.getByRole("button", { name: "Delete long.bin" }).click();
