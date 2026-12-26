@@ -1,7 +1,8 @@
 // Drives the built app in real browsers.
-//   node test/e2e.mjs [chromium|firefox] [--big]
+//   node test/e2e.mjs [chromium|firefox|webkit] [--phone] [--big]
+// --phone emulates a touch phone (not in Firefox).
 // --big sends a BIG_MB file (default 2200) through and reports peak browser memory.
-// CHROMIUM / FIREFOX can point at browser binaries.
+// CHROMIUM / FIREFOX / WEBKIT can point at browser binaries.
 import assert from "node:assert/strict";
 import { execSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
@@ -12,6 +13,8 @@ import { start } from "./harness.mjs";
 
 const args = process.argv.slice(2);
 const BIG = args.includes("--big");
+const PHONE = args.includes("--phone");
+const phone = PHONE ? { viewport: { width: 360, height: 740 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true } : {};
 const browsers = args.filter((a) => !a.startsWith("--"));
 const MB = 1024 * 1024;
 const CHUNK = 19 * MB;
@@ -19,14 +22,16 @@ const sha = (b) => createHash("sha256").update(b).digest("hex");
 const PASSWORD = "a long enough password";
 
 async function run(kind) {
-  const app = await start();
-  const step = (name) => console.log(`  ${kind}: ${name}`);
+  const app = await start({ https: kind === "webkit" });
+  const step = (name) => console.log(`  ${kind}${PHONE ? " phone" : ""}: ${name}`);
   let browser;
   try {
     // A real profile: private windows keep "disk" files and large blobs in RAM.
     const context = (browser = await playwright[kind].launchPersistentContext(join(app.dir, "profile"), {
       executablePath: process.env[kind.toUpperCase()] || undefined,
       acceptDownloads: true,
+      ignoreHTTPSErrors: true,
+      ...phone,
     }));
     const page = await context.newPage();
     const problems = [];
@@ -85,6 +90,19 @@ async function run(kind) {
     for (const n of [name, "photo.jpg", "empty.txt"]) await inState(upload(n), "done");
     for (const n of [name, "photo.jpg", "empty.txt"]) await row(n).waitFor();
     step("uploads survive a rate limit, an error and a lost reply");
+
+    // --- losing signal
+    if (kind !== "firefox") {
+      // Firefox automation can't switch navigator.onLine off.
+      await context.setOffline(true);
+      await choose(make("offline.bin", randomBytes(25 * MB)));
+      await upload("offline.bin").getByText("Waiting for a connection").waitFor();
+      await page.waitForTimeout(500);
+      await context.setOffline(false);
+      await inState(upload("offline.bin"), "done");
+      await row("offline.bin").waitFor();
+      step("an upload waits for a lost connection and then finishes");
+    }
 
     // --- downloads
     const small = async (n) => {
@@ -170,7 +188,7 @@ async function run(kind) {
     await page.getByLabel("New name").fill("renamed.zip");
     await page.getByRole("button", { name: "Save" }).click();
     await row("renamed.zip").waitFor();
-    if (kind === "chromium") {
+    if (kind === "chromium" && !PHONE) {
       const cdp = await context.newCDPSession(page);
       const { width, height } = page.viewportSize();
       const data = { items: [], files: [folder, join(files, "photo.jpg")], dragOperationsMask: 1 };
@@ -206,7 +224,7 @@ async function run(kind) {
     // --- sharing, opened by someone without an account
     const guest = await playwright[kind].launch({ executablePath: process.env[kind.toUpperCase()] || undefined });
     try {
-      const other = await guest.newPage({ acceptDownloads: true });
+      const other = await guest.newPage({ acceptDownloads: true, ignoreHTTPSErrors: true, ...phone });
       other.on("pageerror", (e) => problems.push(e.message));
       const requests = [];
       other.on("request", (r) => requests.push(r.url() + JSON.stringify(r.headers())));
@@ -229,6 +247,12 @@ async function run(kind) {
       assert.equal(await other.getByTestId("shared-text").textContent(), text);
       for (const l of [link, textLink]) assert.ok(!requests.some((r) => r.includes(l.split("share=")[1])));
       if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}-${kind}-share.png`, fullPage: true });
+      if (PHONE) {
+        await checkTouch(other);
+        await page.getByRole("button", { name: "Rename photo.jpg" }).first().click();
+        await checkTouch(page);
+        await page.getByRole("button", { name: "Cancel" }).click();
+      }
       if (process.env.SHOT) await other.screenshot({ path: `${process.env.SHOT}-${kind}-guest.png` });
       await page.getByRole("button", { name: /^Stop sharing <b>/ }).click();
       await share.nth(1).waitFor({ state: "detached" });
@@ -272,6 +296,21 @@ async function run(kind) {
   }
 }
 
+// Nothing wider than the screen, buttons big enough to tap, and text boxes at
+// 16px or more, because iPhones zoom in on smaller ones.
+async function checkTouch(page) {
+  const bad = await page.evaluate(() => {
+    const out = document.documentElement.scrollWidth > innerWidth ? [`page is ${document.documentElement.scrollWidth}px wide`] : [];
+    for (const el of document.querySelectorAll("button, input, textarea, select")) {
+      const { width, height } = el.getBoundingClientRect();
+      if (!width) continue;
+      if (el.tagName === "BUTTON" ? Math.min(width, height) < 43.5 : parseFloat(getComputedStyle(el).fontSize) < 16) out.push(el.outerHTML.slice(0, 150));
+    }
+    return out;
+  });
+  assert.deepEqual(bad, []);
+}
+
 // Peak memory of all this browser's processes (proportional set size).
 function watchMemory(marker) {
   let peak = 0;
@@ -301,6 +340,7 @@ async function big({ app, page, files, choose, upload, row, inState }) {
     hashes.push(sha(part));
   }
   closeSync(fd);
+  if (PHONE) await (await page.context().newCDPSession(page)).send("Emulation.setCPUThrottlingRate", { rate: 4 });
   // Responsiveness: the longest time the page couldn't react.
   await page.evaluate(() => {
     let last = performance.now();
@@ -339,5 +379,5 @@ async function big({ app, page, files, choose, upload, row, inState }) {
   console.log("  the file is identical after the round trip");
 }
 
-for (const kind of browsers.length ? browsers : BIG ? ["chromium"] : ["chromium", "firefox"]) await run(kind);
+for (const kind of browsers.length ? browsers : BIG ? ["chromium"] : PHONE ? ["chromium", "webkit"] : ["chromium", "firefox", "webkit"]) await run(kind);
 console.log("PASS");

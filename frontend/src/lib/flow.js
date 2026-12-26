@@ -14,6 +14,20 @@ export const sleep = (ms, signal) =>
         signal?.addEventListener("abort", onAbort, { once: true });
     });
 
+// Waits until the device has a connection again.
+const online = (signal) =>
+    new Promise((resolve, reject) => {
+        const done = () => {
+            window.removeEventListener("online", done);
+            signal?.removeEventListener("abort", done);
+            if (signal?.aborted) reject(signal.reason);
+            else resolve();
+        };
+        if (navigator.onLine || signal?.aborted) return done();
+        window.addEventListener("online", done);
+        signal?.addEventListener("abort", done);
+    });
+
 export class Slots {
     #free;
     #queue = [];
@@ -53,7 +67,8 @@ const MAX_TRIES = 6;
 const pausedUntil = { upload: 0, download: 0 };
 
 // Retries network and server errors with growing delays. A Telegram rate limit
-// pauses every transfer in the same lane and doesn't use up a try.
+// pauses every transfer in the same lane, and being offline waits for a
+// connection. Neither uses up a try.
 export async function withRetry(fn, { signal, lane, onWait = () => {} }) {
     for (let tries = 1; ; ) {
         const pause = pausedUntil[lane] - Date.now();
@@ -70,6 +85,11 @@ export async function withRetry(fn, { signal, lane, onWait = () => {} }) {
             if (err.status === 429) {
                 const wait = (err.retryAfter ?? 5) * 1000;
                 pausedUntil[lane] = Math.max(pausedUntil[lane], Date.now() + wait);
+                continue;
+            }
+            if (err.status === 0 && !navigator.onLine) {
+                onWait("Waiting for a connection");
+                await online(signal);
                 continue;
             }
             const temporary = err.status === 0 || err.status >= 500;

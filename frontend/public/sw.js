@@ -50,6 +50,8 @@ self.addEventListener("fetch", (event) => {
         new Response(stream, {
             headers: {
                 "content-type": "application/octet-stream",
+                // Otherwise Safari guesses a type and changes the file's extension.
+                "x-content-type-options": "nosniff",
                 "content-length": String(size),
                 "content-disposition": `attachment; filename*=UTF-8''${encoded}`,
             },
