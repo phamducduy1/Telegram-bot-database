@@ -1,0 +1,16 @@
+{
+  "name": "personal-storage",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev",
+    "build": "pnpm --dir ../frontend build",
+    "test": "pnpm build && node --test test/api.test.mjs && node test/e2e.mjs",
+    "invite": "node scripts/invite.mjs",
+    "deploy": "pnpm build && wrangler d1 migrations apply DB --remote && wrangler deploy"
+  },
+  "devDependencies": {
+    "playwright-core": "1.66.1",
+    "wrangler": "^4.177.0"
+  }
+}
